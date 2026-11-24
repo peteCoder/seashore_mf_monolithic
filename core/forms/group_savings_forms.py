@@ -172,10 +172,14 @@ class GroupSavingsWithdrawalForm(forms.ModelForm):
             }),
         }
 
+    def __init__(self, *args, user=None, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+
     def clean_withdrawal_date(self):
         from core.forms.validators import enforce_no_backdating
         withdrawal_date = self.cleaned_data.get('withdrawal_date')
-        enforce_no_backdating(None, withdrawal_date, 'Withdrawal Date')
+        enforce_no_backdating(self.user, withdrawal_date, 'Withdrawal Date')
         return withdrawal_date
 
 

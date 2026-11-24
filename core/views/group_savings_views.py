@@ -531,7 +531,7 @@ def group_savings_withdrawal_create(request, account_id):
         raise PermissionDenied
 
     if request.method == 'POST':
-        form = GroupSavingsWithdrawalForm(request.POST)
+        form = GroupSavingsWithdrawalForm(request.POST, user=request.user)
         if form.is_valid():
             withdrawal = form.save(commit=False)
             withdrawal.group_savings_account = account
@@ -560,6 +560,7 @@ def group_savings_withdrawal_create(request, account_id):
             return redirect('core:group_savings_withdrawal_detail', withdrawal_id=withdrawal.id)
     else:
         form = GroupSavingsWithdrawalForm(
+            user=request.user,
             initial={'withdrawal_date': timezone.now().date()}
         )
 

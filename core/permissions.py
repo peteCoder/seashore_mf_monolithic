@@ -137,6 +137,12 @@ class Permissions:
     # instead of relying on the middleware as the sole line of defence.
     CAN_REVERSE_JOURNAL_ENTRIES = [Roles.ADMIN, Roles.DIRECTOR, Roles.HR]
 
+    # Post a loan repayment / savings deposit / savings withdrawal with any
+    # date, past or future, with no cutoff (2026-11-24). Everyone else is
+    # held to enforce_no_backdating()'s today-or-yesterday-before-noon
+    # window — see core/forms/validators.py.
+    CAN_BACKDATE_TRANSACTIONS = [Roles.ADMIN, Roles.DIRECTOR, Roles.HR]
+
 
 # =============================================================================
 # PERMISSION CHECKER
@@ -348,6 +354,13 @@ class PermissionChecker:
         Director, Admin only — see CAN_REVERSE_JOURNAL_ENTRIES for why this
         is deliberately narrower than is_admin_or_director()."""
         return self.role in Permissions.CAN_REVERSE_JOURNAL_ENTRIES
+
+    def can_backdate_transactions(self):
+        """HR, Director, Admin may post a loan repayment or savings
+        deposit/withdrawal with any date, past or future, no cutoff. Every
+        other role is held to the today-or-yesterday-before-noon window —
+        see core/forms/validators.py::enforce_no_backdating()."""
+        return self.role in Permissions.CAN_BACKDATE_TRANSACTIONS
 
     # =========================================================================
     # LOAN

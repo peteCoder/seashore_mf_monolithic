@@ -46,19 +46,24 @@ def restrict_branch_field_by_role(form, user, field_name='branch'):
 
 def enforce_no_backdating(user, date_value, field_label='this date'):
     """
-    Policy (2026-11-19): a loan repayment or savings transaction (deposit or
-    withdrawal) may only be dated today, or yesterday if it is still before
-    12:00pm (noon) local time. Anything older, or any future date, is
-    rejected — for every role, with no override. This replaces the earlier
-    (2026-10-27) rule that gave Admin/Director/HR an unrestricted exemption.
+    Policy (2026-11-24): HR, Director, and Admin may post a loan repayment
+    or savings transaction (deposit or withdrawal) with any date, past or
+    future, with no restriction — see
+    PermissionChecker.can_backdate_transactions(). Every other role may
+    only date it today, or yesterday if it is still before 12:00pm (noon)
+    local time; anything older, or any future date, is rejected for them.
+    (Briefly, from 2026-11-19 to 2026-11-24, this window applied to every
+    role with no exemption at all.)
 
     Call from a form's clean_<field>() or clean(). Silently does nothing if
     date_value is missing (let the field's own required-ness handle that).
-    The `user` argument is accepted for call-site compatibility but no
-    longer affects the outcome — the window is the same for everyone.
     """
     if date_value is None:
         return
+    if user is not None:
+        from core.permissions import PermissionChecker
+        if PermissionChecker(user).can_backdate_transactions():
+            return
     local_now = timezone.localtime(timezone.now())
     today = local_now.date()
     yesterday = today - timedelta(days=1)
