@@ -630,6 +630,15 @@ class Command(BaseCommand):
                 'is_control_account': False,
                 'allows_manual_entries': True,
             },
+            {
+                'gl_code': '1090',
+                'account_name': 'Cash at Bank - Optimus Bank',
+                'account_type': asset_type,
+                'account_category': cash_cat,
+                'description': 'Optimus Bank operating account',
+                'is_control_account': False,
+                'allows_manual_entries': True,
+            },
 
             # ====================================================================
             # STAFF RECEIVABLES (12xx)
