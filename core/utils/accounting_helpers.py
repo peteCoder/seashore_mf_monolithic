@@ -72,6 +72,41 @@ def get_cash_account_for_branch(branch):
     return cash_account
 
 
+def get_inventory_account_for_branch(branch):
+    """
+    Get the GL account for assets held in stock (loanable/saleable inventory),
+    mirroring get_cash_account_for_branch()'s branch-row-first, then
+    system-wide-fallback resolution.
+
+    Args:
+        branch: Branch object
+
+    Returns:
+        ChartOfAccounts: Inventory account (1960) or branch-specific equivalent
+    """
+    from core.models import ChartOfAccounts
+
+    inventory_account = ChartOfAccounts.objects.filter(
+        gl_code='1960',
+        branch=branch,
+        is_active=True
+    ).first()
+
+    if not inventory_account:
+        inventory_account = ChartOfAccounts.objects.filter(
+            gl_code='1960',
+            branch__isnull=True,
+            is_active=True
+        ).first()
+
+    if not inventory_account:
+        raise ValidationError(
+            "Asset inventory account (1960) not found. Run seed_asset_inventory_coa."
+        )
+
+    return inventory_account
+
+
 def get_savings_liability_account(product_type):
     """
     Map savings product type to liability account
@@ -215,11 +250,14 @@ def create_journal_entry(
     return journal
 
 
-def post_loan_disbursement_journal(loan, disbursed_by, transaction_obj=None):
+def post_loan_disbursement_journal(
+    loan, disbursed_by, transaction_obj=None,
+    debit_account_code=None, credit_account_code=None,
+):
     """
     Create journal entry for loan disbursement
 
-    Journal Entry:
+    Journal Entry (default, cash loans):
         Dr  1810 Loan Receivable - Principal     xxx
             Cr  1010 Cash In Hand                    xxx
 
@@ -227,25 +265,33 @@ def post_loan_disbursement_journal(loan, disbursed_by, transaction_obj=None):
         loan: Loan object
         disbursed_by: User who disbursed the loan
         transaction_obj: Related Transaction object (optional)
+        debit_account_code: override for the receivable side (default '1810').
+            Used for asset-in-kind disbursement (e.g. '1860' Loan Receivable -
+            Asset Loans) so asset-loan receivables are distinguishable from
+            cash-loan receivables in reports.
+        credit_account_code: override for the funding side (default: the
+            branch's cash account via get_cash_account_for_branch). Used for
+            asset-in-kind disbursement to credit Inventory instead of Cash.
 
     Returns:
         JournalEntry: Created journal entry
     """
-    cash_account = get_cash_account_for_branch(loan.branch)
+    debit_code = debit_account_code or '1810'
+    credit_code = credit_account_code or get_cash_account_for_branch(loan.branch).gl_code
 
     lines = [
         {
-            'account_code': '1810',  # Loan Receivable - Principal
+            'account_code': debit_code,  # Loan Receivable - Principal
             'debit': loan.principal_amount,
             'credit': 0,
             'description': f"Loan disbursement to {loan.client.get_full_name()}",
             'client': loan.client
         },
         {
-            'account_code': cash_account.gl_code,  # Cash In Hand
+            'account_code': credit_code,  # Cash In Hand (or Inventory for asset loans)
             'debit': 0,
             'credit': loan.principal_amount,
-            'description': f"Cash paid for loan {loan.loan_number}",
+            'description': f"Funds/assets disbursed for loan {loan.loan_number}",
             'client': loan.client
         }
     ]
@@ -279,6 +325,8 @@ def post_loan_repayment_journal(
     processed_by,
     transaction_obj,
     accrued_interest_to_clear=Decimal('0.00'),
+    principal_account_code=None,
+    income_account_code=None,
 ):
     """
     Create journal entry for loan repayment.
@@ -308,11 +356,18 @@ def post_loan_repayment_journal(
         transaction_obj: Transaction object
         accrued_interest_to_clear: How much of interest_portion clears 1820
                                    (from loan.accrued_interest_balance)
+        principal_account_code: override for the receivable side (default
+            '1810'). Asset loans use '1860' (Loan Receivable - Asset Loans).
+        income_account_code: override for the new-income side (default
+            '4010'). Asset loans use '4030' (Interest Income - Asset Finance
+            Loans) — an account already present in the seeded chart.
 
     Returns:
         JournalEntry: Created journal entry
     """
     cash_account = get_cash_account_for_branch(loan.branch)
+    principal_code = principal_account_code or '1810'
+    income_code = income_account_code or '4010'
 
     # Split the interest between clearing the receivable and new income
     clear_receivable = min(
@@ -333,7 +388,7 @@ def post_loan_repayment_journal(
 
     if principal_portion > 0:
         lines.append({
-            'account_code': '1810',   # Loan Receivable - Principal
+            'account_code': principal_code,   # Loan Receivable - Principal
             'debit': 0,
             'credit': principal_portion,
             'description': f"Principal repayment for loan {loan.loan_number}",
@@ -355,7 +410,7 @@ def post_loan_repayment_journal(
     # Any remaining interest is new cash-basis income
     if new_income > 0:
         lines.append({
-            'account_code': '4010',   # Interest Income - Loans
+            'account_code': income_code,   # Interest Income - Loans
             'debit': 0,
             'credit': new_income,
             'description': f"Interest income from loan {loan.loan_number}",
@@ -858,5 +913,109 @@ def post_group_savings_deposit_journal(
         lines=lines,
         transaction_obj=transaction_obj,
         reference_number=transaction_obj.transaction_ref,
+        auto_post=True,
+    )
+
+
+def post_asset_sale_journal(sale, processed_by, transaction_obj):
+    """
+    Create journal entry for an outright asset sale (no loan, no interest).
+
+    Two linked entries in one journal (revenue side + cost side):
+        Dr  1010  Cash In Hand                xxx  (sale price)
+            Cr  4240  Asset Sales Revenue          xxx
+        Dr  5600  Cost of Assets Sold/Loaned  yyy  (cost basis)
+            Cr  1960  Asset Inventory             yyy
+    """
+    cash_account = get_cash_account_for_branch(sale.branch)
+    inventory_account = get_inventory_account_for_branch(sale.branch)
+    cost_basis = sale.asset.unit_cost * sale.quantity
+
+    lines = [
+        {
+            'account_code': cash_account.gl_code,
+            'debit': sale.total_amount,
+            'credit': 0,
+            'description': f"Cash received for asset sale {sale.sale_ref}",
+            'client': sale.client,
+        },
+        {
+            'account_code': '4240',  # Asset Sales Revenue
+            'debit': 0,
+            'credit': sale.total_amount,
+            'description': f"Asset sale — {sale.asset.name} x{sale.quantity}",
+            'client': sale.client,
+        },
+        {
+            'account_code': '5600',  # Cost of Assets Sold/Loaned
+            'debit': cost_basis,
+            'credit': 0,
+            'description': f"Cost of assets sold — {sale.asset.name} x{sale.quantity}",
+            'client': sale.client,
+        },
+        {
+            'account_code': inventory_account.gl_code,
+            'debit': 0,
+            'credit': cost_basis,
+            'description': f"Inventory reduced — {sale.asset.name} x{sale.quantity}",
+            'client': sale.client,
+        },
+    ]
+
+    return create_journal_entry(
+        entry_type='asset_sale',
+        transaction_date=transaction_obj.transaction_date,
+        branch=sale.branch,
+        description=f"Asset Sale: {sale.sale_ref} — {sale.asset.name} x{sale.quantity}",
+        created_by=processed_by,
+        lines=lines,
+        transaction_obj=transaction_obj,
+        reference_number=sale.sale_ref,
+        auto_post=True,
+    )
+
+
+def post_asset_restock_journal(restock, processed_by, transaction_obj):
+    """
+    Create journal entry for asset stock intake (purchase).
+
+    Journal Entry:
+        Dr  1960  Asset Inventory              xxx
+            Cr  1010  Cash In Hand                 xxx   (payment_method != on_credit)
+            Cr  2910  Accounts Payable              xxx   (payment_method == on_credit)
+    """
+    inventory_account = get_inventory_account_for_branch(restock.branch)
+
+    if restock.payment_method == 'on_credit':
+        funding_code = '2910'  # Accounts Payable
+        funding_desc = f"Accounts payable for asset restock {restock.restock_ref}"
+    else:
+        funding_code = get_cash_account_for_branch(restock.branch).gl_code
+        funding_desc = f"Cash paid for asset restock {restock.restock_ref}"
+
+    lines = [
+        {
+            'account_code': inventory_account.gl_code,
+            'debit': restock.total_cost,
+            'credit': 0,
+            'description': f"Asset restock — {restock.asset.name} x{restock.quantity}",
+        },
+        {
+            'account_code': funding_code,
+            'debit': 0,
+            'credit': restock.total_cost,
+            'description': funding_desc,
+        },
+    ]
+
+    return create_journal_entry(
+        entry_type='asset_restock',
+        transaction_date=transaction_obj.transaction_date,
+        branch=restock.branch,
+        description=f"Asset Restock: {restock.restock_ref} — {restock.asset.name} x{restock.quantity}",
+        created_by=processed_by,
+        lines=lines,
+        transaction_obj=transaction_obj,
+        reference_number=restock.restock_ref,
         auto_post=True,
     )

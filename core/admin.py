@@ -5,7 +5,8 @@ from .models import (
     Transaction, AccountType, AccountCategory, ChartOfAccounts,
     JournalEntry, JournalEntryLine, Notification,
     Guarantor, NextOfKin, AssignmentRequest,
-    LoanRepaymentSchedule, LoanPenalty, VoiceCallLog
+    LoanRepaymentSchedule, LoanPenalty, VoiceCallLog,
+    AssetCatalogItem, AssetStock, AssetLoanItem, AssetSale, AssetRestock,
 )
 
 # ==============================================================================
@@ -272,5 +273,48 @@ class VoiceCallLogAdmin(admin.ModelAdmin):
                      'loan__loan_number', 'call_sid']
     readonly_fields = ['created_at', 'updated_at', 'initiated_at', 'completed_at',
                        'call_sid', 'audio_url', 'message_text', 'error_message']
+
+
+# ==============================================================================
+# ASSET INVENTORY MODELS
+# ==============================================================================
+
+@admin.register(AssetCatalogItem)
+class AssetCatalogItemAdmin(admin.ModelAdmin):
+    list_display = ['code', 'name', 'unit_cost', 'unit_price', 'is_active']
+    list_filter = ['is_active']
+    search_fields = ['code', 'name']
+    readonly_fields = ['created_at', 'updated_at']
+
+
+@admin.register(AssetStock)
+class AssetStockAdmin(admin.ModelAdmin):
+    list_display = ['asset', 'branch', 'quantity_on_hand']
+    list_filter = ['branch']
+    search_fields = ['asset__code', 'asset__name', 'branch__name']
+    readonly_fields = ['created_at', 'updated_at']
+
+
+@admin.register(AssetLoanItem)
+class AssetLoanItemAdmin(admin.ModelAdmin):
+    list_display = ['loan', 'asset', 'quantity', 'unit_value', 'line_total']
+    search_fields = ['loan__loan_number', 'asset__code', 'asset__name']
+    readonly_fields = ['created_at', 'updated_at', 'line_total']
+
+
+@admin.register(AssetSale)
+class AssetSaleAdmin(admin.ModelAdmin):
+    list_display = ['sale_ref', 'asset', 'branch', 'quantity', 'total_amount', 'status', 'submitted_at']
+    list_filter = ['status', 'branch']
+    search_fields = ['sale_ref', 'asset__code', 'asset__name', 'customer_name']
+    readonly_fields = ['created_at', 'updated_at', 'sale_ref', 'total_amount']
+
+
+@admin.register(AssetRestock)
+class AssetRestockAdmin(admin.ModelAdmin):
+    list_display = ['restock_ref', 'asset', 'branch', 'quantity', 'total_cost', 'status', 'submitted_at']
+    list_filter = ['status', 'branch']
+    search_fields = ['restock_ref', 'asset__code', 'asset__name', 'supplier_name']
+    readonly_fields = ['created_at', 'updated_at', 'restock_ref', 'total_cost']
 
     

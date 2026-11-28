@@ -184,7 +184,7 @@
     
     {% if user.is_authenticated %}
         <!-- Authenticated Layout -->
-        <div class="min-h-screen" x-data="{ mobileMenuOpen: false, profileDropdownOpen: false, loansExpanded: false, savingsExpanded: false, reportsExpanded: false, approvalsExpanded: false, systemExpanded: false, collectionsExpanded: false, groupsExpanded: {% if 'group' in request.resolver_match.url_name %}true{% else %}false{% endif %} }">
+        <div class="min-h-screen" x-data="{ mobileMenuOpen: false, profileDropdownOpen: false, loansExpanded: false, savingsExpanded: false, reportsExpanded: false, approvalsExpanded: false, systemExpanded: false, collectionsExpanded: false, assetsExpanded: false, groupsExpanded: {% if 'group' in request.resolver_match.url_name %}true{% else %}false{% endif %} }">
             
             <!-- Desktop Sidebar - Fixed -->
             <aside class="hidden lg:flex lg:flex-col lg:w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 fixed left-0 top-0 bottom-0">
@@ -380,6 +380,29 @@
                                     {% if user.user_role == 'director' or user.user_role == 'admin' or user.user_role == 'hr' or user.user_role == 'auditor' %}
                                     <a href="{% url 'core:loan_product_list' %}" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Loan Products</a>
                                     {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ASSET INVENTORY - All Roles -->
+                    <div class="mb-6">
+                        <h3 class="px-3 mb-2 text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Asset Inventory</h3>
+                        <div class="space-y-1">
+                            <div>
+                                <button @click="assetsExpanded = !assetsExpanded"
+                                        class="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-all">
+                                    <div class="flex items-center">
+                                        <i class="fas fa-box w-5 mr-3 text-base"></i>
+                                        <span>Inventory</span>
+                                    </div>
+                                    <i class="fas fa-chevron-right text-xs transition-transform" :class="{ 'rotate-90': assetsExpanded }"></i>
+                                </button>
+                                <div x-show="assetsExpanded" x-collapse class="ml-8 mt-1 space-y-1">
+                                    <a href="{% url 'core:asset_catalog_list' %}" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Catalog</a>
+                                    <a href="{% url 'core:asset_stock_list' %}" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Stock</a>
+                                    <a href="{% url 'core:asset_sale_list' %}" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Sales</a>
+                                    <a href="{% url 'core:asset_restock_list' %}" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Restocks</a>
                                 </div>
                             </div>
                         </div>
@@ -883,6 +906,29 @@
                     {% if user.user_role == 'director' or user.user_role == 'admin' or user.user_role == 'hr' or user.user_role == 'auditor' %}
                     <a href="{% url 'core:loan_product_list' %}" @click="mobileMenuOpen = false" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Loan Products</a>
                     {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ASSET INVENTORY - All Roles -->
+    <div class="mb-6">
+        <h3 class="px-3 mb-2 text-xs font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Asset Inventory</h3>
+        <div class="space-y-1">
+            <div>
+                <button @click="assetsExpanded = !assetsExpanded"
+                        class="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-all">
+                    <div class="flex items-center">
+                        <i class="fas fa-box w-5 mr-3 text-base"></i>
+                        <span>Inventory</span>
+                    </div>
+                    <i class="fas fa-chevron-right text-xs transition-transform" :class="{ 'rotate-90': assetsExpanded }"></i>
+                </button>
+                <div x-show="assetsExpanded" x-collapse class="ml-8 mt-1 space-y-1">
+                    <a href="{% url 'core:asset_catalog_list' %}" @click="mobileMenuOpen = false" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Catalog</a>
+                    <a href="{% url 'core:asset_stock_list' %}" @click="mobileMenuOpen = false" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Stock</a>
+                    <a href="{% url 'core:asset_sale_list' %}" @click="mobileMenuOpen = false" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Sales</a>
+                    <a href="{% url 'core:asset_restock_list' %}" @click="mobileMenuOpen = false" class="block px-3 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">Asset Restocks</a>
                 </div>
             </div>
         </div>

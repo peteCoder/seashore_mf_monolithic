@@ -80,6 +80,22 @@ from core.views.loan_product_views import (
     loan_product_delete,
 )
 
+from core.views.asset_views import (
+    asset_catalog_list,
+    asset_catalog_detail,
+    asset_catalog_create,
+    asset_catalog_update,
+    asset_catalog_activate,
+    asset_catalog_deactivate,
+    asset_stock_list,
+    asset_sale_create,
+    asset_sale_list,
+    asset_sale_approve,
+    asset_restock_create,
+    asset_restock_list,
+    asset_restock_approve,
+)
+
 from core.views.group_views import (
     group_list,
     group_detail,
@@ -414,6 +430,26 @@ urlpatterns = [
     path('products/loans/<uuid:product_id>/activate/', loan_product_activate, name='loan_product_activate'),
     path('products/loans/<uuid:product_id>/deactivate/', loan_product_deactivate, name='loan_product_deactivate'),
     path('products/loans/<uuid:product_id>/delete/', loan_product_delete, name='loan_product_delete'),
+
+    # =========================================================================
+    # ASSET INVENTORY
+    # =========================================================================
+    path('assets/catalog/', asset_catalog_list, name='asset_catalog_list'),
+    path('assets/catalog/create/', asset_catalog_create, name='asset_catalog_create'),
+    path('assets/catalog/<uuid:item_id>/', asset_catalog_detail, name='asset_catalog_detail'),
+    path('assets/catalog/<uuid:item_id>/edit/', asset_catalog_update, name='asset_catalog_update'),
+    path('assets/catalog/<uuid:item_id>/activate/', asset_catalog_activate, name='asset_catalog_activate'),
+    path('assets/catalog/<uuid:item_id>/deactivate/', asset_catalog_deactivate, name='asset_catalog_deactivate'),
+
+    path('assets/stock/', asset_stock_list, name='asset_stock_list'),
+
+    path('assets/sales/', asset_sale_list, name='asset_sale_list'),
+    path('assets/sales/post/', asset_sale_create, name='asset_sale_create'),
+    path('assets/sales/<uuid:sale_id>/approve/', asset_sale_approve, name='asset_sale_approve'),
+
+    path('assets/restock/', asset_restock_list, name='asset_restock_list'),
+    path('assets/restock/post/', asset_restock_create, name='asset_restock_create'),
+    path('assets/restock/<uuid:restock_id>/approve/', asset_restock_approve, name='asset_restock_approve'),
 
     # =========================================================================
     # CLIENT GROUPS

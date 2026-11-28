@@ -1,0 +1,102 @@
+{% extends 'layouts/base.html' %}
+{% load humanize %}
+
+{% block title %}{{ page_title }} - Seashore Microfinance{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto">
+    <div class="mb-6">
+        <div class="flex items-center space-x-2 text-sm text-gray-600 dark:text-gray-400 mb-2">
+            <a href="{% url 'core:asset_restock_list' %}" class="hover:text-primary-600">Asset Restocks</a>
+            <span>/</span>
+            <span>Review</span>
+        </div>
+        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ page_title }}</h1>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 mb-6">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Restock Details</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Reference</p>
+                <p class="text-base font-medium text-gray-900 dark:text-white font-mono">{{ restock.restock_ref }}</p>
+            </div>
+            <div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Total Cost</p>
+                <p class="text-2xl font-bold text-primary-600 dark:text-primary-400">₦{{ restock.total_cost|floatformat:2|intcomma }}</p>
+            </div>
+            <div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Asset</p>
+                <p class="text-base font-medium text-gray-900 dark:text-white">{{ restock.asset.name }} x{{ restock.quantity }} (₦{{ restock.unit_cost|floatformat:2|intcomma }} each)</p>
+            </div>
+            <div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Branch</p>
+                <p class="text-base font-medium text-gray-900 dark:text-white">{{ restock.branch.name }}</p>
+            </div>
+            <div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Supplier</p>
+                <p class="text-base font-medium text-gray-900 dark:text-white">{{ restock.supplier_name|default:"—" }}</p>
+            </div>
+            <div>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Payment</p>
+                <p class="text-base font-medium text-gray-900 dark:text-white">{{ restock.get_payment_method_display }} on {{ restock.purchase_date|date:"F d, Y" }}</p>
+            </div>
+            <div class="md:col-span-2">
+                <p class="text-sm text-gray-600 dark:text-gray-400">Submitted By</p>
+                <p class="text-base font-medium text-gray-900 dark:text-white">{{ restock.submitted_by.get_full_name }} on {{ restock.submitted_at|date:"F d, Y g:i A" }}</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 p-4 mb-6">
+        <div class="flex">
+            <div class="flex-shrink-0"><i class="fas fa-info-circle text-blue-400"></i></div>
+            <div class="ml-3">
+                <h3 class="text-sm font-medium text-blue-800 dark:text-blue-300 mb-1">If you approve:</h3>
+                <ul class="text-sm text-blue-700 dark:text-blue-300 list-disc list-inside ml-2">
+                    <li>{{ restock.quantity }} unit(s) of {{ restock.asset.name }} will be added to {{ restock.branch.name }}'s stock</li>
+                    <li>An inventory journal entry will be posted{% if restock.payment_method == 'on_credit' %} against Accounts Payable{% else %} against Cash{% endif %}</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-6">Make Your Decision</h2>
+        <form method="post">
+            {% csrf_token %}
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Decision <span class="text-red-500">*</span></label>
+                <div class="space-y-3">
+                    <label class="flex items-center p-4 border-2 border-gray-200 dark:border-gray-700 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700">
+                        <input type="radio" name="decision" value="approve" class="h-4 w-4 text-primary-600" required>
+                        <span class="ml-3 text-sm font-medium text-gray-900 dark:text-white"><i class="fas fa-check-circle text-green-600 mr-2"></i>Approve Restock</span>
+                    </label>
+                    <label class="flex items-center p-4 border-2 border-gray-200 dark:border-gray-700 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700">
+                        <input type="radio" name="decision" value="reject" class="h-4 w-4 text-primary-600" required>
+                        <span class="ml-3 text-sm font-medium text-gray-900 dark:text-white"><i class="fas fa-times-circle text-red-600 mr-2"></i>Reject Restock</span>
+                    </label>
+                </div>
+                {% if form.decision.errors %}<p class="mt-2 text-sm text-red-600 dark:text-red-400">{{ form.decision.errors.0 }}</p>{% endif %}
+            </div>
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ form.transaction_date.label }} <span class="text-red-500">*</span></label>
+                {{ form.transaction_date }}
+                {% if form.transaction_date.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.transaction_date.errors.0 }}</p>{% endif %}
+            </div>
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ form.notes.label }}</label>
+                {{ form.notes }}
+                {% if form.notes.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.notes.errors.0 }}</p>{% endif %}
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Required for rejection (minimum 10 characters)</p>
+            </div>
+            <div class="flex items-center justify-end space-x-3 pt-4">
+                <a href="{% url 'core:asset_restock_list' %}" class="px-6 py-3 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Cancel</a>
+                <button type="submit" class="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-semibold">
+                    <i class="fas fa-check mr-2"></i>Submit Decision
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

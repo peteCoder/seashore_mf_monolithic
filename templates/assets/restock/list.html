@@ -1,0 +1,107 @@
+{% extends 'layouts/base.html' %}
+{% load humanize %}
+
+{% block title %}Asset Restocks - Seashore Microfinance{% endblock %}
+
+{% block content %}
+<div>
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Asset Restocks</h1>
+            <p class="text-gray-600 dark:text-gray-400">Stock intake / purchases</p>
+        </div>
+        <a href="{% url 'core:asset_restock_create' %}" class="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-semibold">
+            <i class="fas fa-plus mr-2"></i>Record Restock
+        </a>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
+            <p class="text-sm text-gray-600 dark:text-gray-400">Total Restocks</p>
+            <p class="text-2xl font-bold text-gray-900 dark:text-white">{{ summary.total_count }}</p>
+        </div>
+        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
+            <p class="text-sm text-gray-600 dark:text-gray-400">Pending</p>
+            <p class="text-2xl font-bold text-yellow-600 dark:text-yellow-400">{{ summary.pending_count }}</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">₦{{ summary.pending_amount|floatformat:2|intcomma }}</p>
+        </div>
+        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4">
+            <p class="text-sm text-gray-600 dark:text-gray-400">Approved</p>
+            <p class="text-2xl font-bold text-green-600 dark:text-green-400">{{ summary.approved_count }}</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">₦{{ summary.approved_amount|floatformat:2|intcomma }}</p>
+        </div>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 mb-6">
+        <form method="get" class="flex items-center gap-3">
+            <select name="status" class="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+                <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Pending</option>
+                <option value="approved" {% if status_filter == 'approved' %}selected{% endif %}>Approved</option>
+                <option value="rejected" {% if status_filter == 'rejected' %}selected{% endif %}>Rejected</option>
+                <option value="" {% if not status_filter %}selected{% endif %}>All</option>
+            </select>
+            <button type="submit" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg">Filter</button>
+        </form>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden">
+        {% if restocks %}
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+            <thead class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Ref</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Asset</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Branch</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Cost</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
+                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                {% for restock in restocks %}
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white font-mono">{{ restock.restock_ref }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">{{ restock.asset.name }} x{{ restock.quantity }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">{{ restock.branch.name }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">₦{{ restock.total_cost|floatformat:2|intcomma }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        {% if restock.status == 'pending' %}
+                        <span class="px-2 py-1 text-xs font-medium rounded-full bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300">Pending</span>
+                        {% elif restock.status == 'approved' %}
+                        <span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">Approved</span>
+                        {% else %}
+                        <span class="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300">Rejected</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        {% if restock.status == 'pending' and checker.is_manager or restock.status == 'pending' and checker.is_admin_or_director %}
+                        <a href="{% url 'core:asset_restock_approve' restock.id %}" class="text-primary-600 hover:text-primary-900 dark:text-primary-400">Review</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% if restocks.has_other_pages %}
+        <div class="bg-gray-50 dark:bg-gray-900 px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
+            <div class="text-sm text-gray-700 dark:text-gray-300">Page {{ restocks.number }} of {{ restocks.paginator.num_pages }}</div>
+            <div class="flex space-x-2">
+                {% if restocks.has_previous %}
+                <a href="{% querystring page=restocks.previous_page_number %}" class="px-3 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Previous</a>
+                {% endif %}
+                {% if restocks.has_next %}
+                <a href="{% querystring page=restocks.next_page_number %}" class="px-3 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Next</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="text-center py-12">
+            <i class="fas fa-truck-loading text-6xl text-gray-300 dark:text-gray-600 mb-4"></i>
+            <p class="text-gray-500 dark:text-gray-400">No asset restocks found</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

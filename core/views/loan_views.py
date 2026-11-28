@@ -306,6 +306,15 @@ def loan_create(request):
 
             loan.save()
 
+            if loan.loan_product.loan_type == 'asset':
+                from core.models import AssetLoanItem
+                AssetLoanItem.objects.create(
+                    loan=loan,
+                    asset=form.cleaned_data['asset'],
+                    quantity=form.cleaned_data['asset_quantity'],
+                    unit_value=form.cleaned_data['asset'].unit_price,
+                )
+
             # Notify branch manager of new loan application
             notify_role(
                 roles='manager',
@@ -341,11 +350,19 @@ def loan_create(request):
             initial['client'] = client_id
         form = LoanApplicationForm(user=request.user, initial=initial)
 
+    from core.models import AssetCatalogItem
+    import json as _json
+    assets_json = _json.dumps([
+        {'id': str(a.id), 'unit_price': str(a.unit_price)}
+        for a in AssetCatalogItem.objects.filter(is_active=True)
+    ])
+
     context = {
         'page_title': 'Create Loan Application',
         'form': form,
         'show_calculator': True,
         'checker': checker,
+        'assets_json': assets_json,
     }
 
     return render(request, 'loans/form.html', context)

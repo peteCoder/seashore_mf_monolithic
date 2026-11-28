@@ -1,0 +1,75 @@
+{% extends 'layouts/base.html' %}
+
+{% block title %}Asset Stock - Seashore Microfinance{% endblock %}
+
+{% block content %}
+<div>
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Asset Stock</h1>
+            <p class="text-gray-600 dark:text-gray-400">On-hand quantities by branch</p>
+        </div>
+        <div class="flex items-center space-x-2">
+            <a href="{% url 'core:asset_restock_create' %}" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg">
+                <i class="fas fa-truck-loading mr-2"></i>Record Restock
+            </a>
+        </div>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-4 mb-6">
+        <form method="get" class="flex items-center gap-3">
+            <select name="asset" class="px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
+                <option value="">All Assets</option>
+                {% for asset in assets %}
+                <option value="{{ asset.id }}" {% if selected_asset == asset.id|stringformat:"s" %}selected{% endif %}>{{ asset.name }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg">Filter</button>
+        </form>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden">
+        {% if stock %}
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+            <thead class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Branch</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Asset</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Quantity on Hand</th>
+                </tr>
+            </thead>
+            <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                {% for row in stock %}
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">{{ row.branch.name }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">{{ row.asset.name }} <span class="text-gray-400 text-xs">({{ row.asset.code }})</span></td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm font-medium {% if row.quantity_on_hand == 0 %}text-red-600 dark:text-red-400{% else %}text-gray-900 dark:text-white{% endif %}">
+                        {{ row.quantity_on_hand }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% if stock.has_other_pages %}
+        <div class="bg-gray-50 dark:bg-gray-900 px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
+            <div class="text-sm text-gray-700 dark:text-gray-300">Page {{ stock.number }} of {{ stock.paginator.num_pages }}</div>
+            <div class="flex space-x-2">
+                {% if stock.has_previous %}
+                <a href="{% querystring page=stock.previous_page_number %}" class="px-3 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Previous</a>
+                {% endif %}
+                {% if stock.has_next %}
+                <a href="{% querystring page=stock.next_page_number %}" class="px-3 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Next</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="text-center py-12">
+            <i class="fas fa-warehouse text-6xl text-gray-300 dark:text-gray-600 mb-4"></i>
+            <p class="text-gray-500 dark:text-gray-400">No stock records visible to you yet</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -41,6 +41,9 @@ from core.utils.accounting_helpers import (
     post_loan_upfront_fees_journal,
     post_savings_deposit_journal,
     post_savings_withdrawal_journal,
+    get_inventory_account_for_branch,
+    post_asset_sale_journal,
+    post_asset_restock_journal,
 )
 from core.utils.repayment_allocation import allocate_schedule_from_total
 
@@ -3728,6 +3731,7 @@ class Loan(BaseModel):
         ('cash',          'Cash'),
         ('mobile_money',  'Mobile Money'),
         ('cheque',        'Cheque'),
+        ('asset_in_kind', 'Asset (In Kind)'),
     ]
 
     INTEREST_TYPE_CHOICES = [
@@ -4576,6 +4580,21 @@ class Loan(BaseModel):
         if self.status != 'approved':
             return False, f"Cannot disburse loan with status: {self.get_status_display()}"
 
+        if method == 'asset_in_kind':
+            asset_items = list(self.asset_items.select_related('asset'))
+            if not asset_items:
+                return False, "No asset items linked to this loan — cannot disburse in kind."
+            shortfalls = []
+            for item in asset_items:
+                stock = AssetStock.objects.filter(asset=item.asset, branch=self.branch).first()
+                available = stock.quantity_on_hand if stock else 0
+                if available < item.quantity:
+                    shortfalls.append(
+                        f"{item.asset.name}: need {item.quantity}, have {available} at {self.branch.name}"
+                    )
+            if shortfalls:
+                return False, "Insufficient stock to disburse: " + "; ".join(shortfalls)
+
         import datetime as _dt_mod
         if disbursement_date is not None:
             if isinstance(disbursement_date, _dt_mod.date) and not isinstance(disbursement_date, _dt_mod.datetime):
@@ -4726,9 +4745,39 @@ class Loan(BaseModel):
                 f"{len(schedule_objects)} installments"
             )
 
-        # Create journal entry (Dr Loan Receivable, Cr Cash)
+        # For asset-in-kind disbursement, decrement stock BEFORE posting the
+        # journal — this must be a hard failure (raises, rolling back the
+        # whole @db_transaction.atomic disburse()), not swallowed like a
+        # journal-posting failure below, since a loan marked "disbursed" with
+        # no asset actually removed from stock would be a worse, silent bug.
+        if method == 'asset_in_kind':
+            for item in self.asset_items.select_related('asset'):
+                try:
+                    stock = AssetStock.objects.select_for_update().get(
+                        asset=item.asset, branch=self.branch
+                    )
+                except AssetStock.DoesNotExist:
+                    raise ValueError(f"No stock record for {item.asset.name} at {self.branch.name}")
+                if stock.quantity_on_hand < item.quantity:
+                    raise ValueError(
+                        f"Insufficient stock for {item.asset.name} at disbursement time "
+                        f"(need {item.quantity}, have {stock.quantity_on_hand})"
+                    )
+                stock.quantity_on_hand -= item.quantity
+                stock.save(update_fields=['quantity_on_hand', 'updated_at'])
+
+        # Create journal entry (Dr Loan Receivable, Cr Cash — or Cr Inventory
+        # for an asset-in-kind disbursement)
         try:
-            post_loan_disbursement_journal(self, disbursed_by, transaction_obj=txn)
+            if method == 'asset_in_kind':
+                inventory_account = get_inventory_account_for_branch(self.branch)
+                post_loan_disbursement_journal(
+                    self, disbursed_by, transaction_obj=txn,
+                    debit_account_code='1860',
+                    credit_account_code=inventory_account.gl_code,
+                )
+            else:
+                post_loan_disbursement_journal(self, disbursed_by, transaction_obj=txn)
             logger.info(f"Journal entry created for loan disbursement: {self.loan_number}")
         except Exception as e:
             logger.error(f"Failed to create journal entry for loan {self.loan_number}: {str(e)}")
@@ -4888,6 +4937,7 @@ class Loan(BaseModel):
         # Create journal entry (Dr Cash, Cr Loan Receivable + Interest accounts)
         # accrued_to_clear drives whether interest credits 1820 or 4010
         try:
+            is_asset_loan = bool(self.loan_product_id and self.loan_product.loan_type == 'asset')
             post_loan_repayment_journal(
                 loan=self,
                 amount=amount,
@@ -4896,6 +4946,8 @@ class Loan(BaseModel):
                 processed_by=processed_by,
                 transaction_obj=txn,
                 accrued_interest_to_clear=accrued_to_clear,
+                principal_account_code='1860' if is_asset_loan else None,
+                income_account_code='4030' if is_asset_loan else None,
             )
             logger.info(
                 f"Journal entry created for loan repayment: {self.loan_number}, "
@@ -5070,6 +5122,10 @@ class Transaction(BaseModel):
         ('group_savings_deposit',    'Group Savings Deposit'),
         ('group_savings_withdrawal', 'Group Savings Withdrawal'),
 
+        # --- asset inventory ---
+        ('asset_sale',               'Asset Sale'),
+        ('asset_restock',            'Asset Restock'),
+
         # --- other ---
         ('reversal',                'Reversal'),
         ('transfer',                'Transfer'),
@@ -5093,6 +5149,7 @@ class Transaction(BaseModel):
         'deposit',                   # savings deposits are inflows
         'interest_credit',           # interest credited is an inflow to client
         'group_savings_deposit',     # group savings deposits are inflows
+        'asset_sale',                # asset sales are income / inflows
     ]
 
     # -----------------------------------------------------------------------
@@ -6643,6 +6700,8 @@ class JournalEntry(BaseModel):
         ('adjustment', 'Adjustment Entry'),
         ('insurance_payout', 'Insurance Payout'),
         ('interbranch_transfer', 'Inter-Branch Transfer'),
+        ('asset_sale', 'Asset Sale'),
+        ('asset_restock', 'Asset Restock'),
     ]
     
     # =========================================================================
@@ -7035,6 +7094,9 @@ class Notification(BaseModel):
         ('insurance_claim_approved', 'Insurance Claim Approved'),
         ('insurance_claim_rejected', 'Insurance Claim Rejected'),
         ('insurance_claim_paid',     'Insurance Claim Paid'),
+        # Asset inventory
+        ('asset_sale_posted',        'Asset Sale Pending Approval'),
+        ('asset_restock_posted',     'Asset Restock Pending Approval'),
     ]
 
     user = models.ForeignKey(
@@ -9520,6 +9582,384 @@ class VoiceCallLog(BaseModel):
 
     def __str__(self):
         return f"Call to {self.client} ({self.status}) — {self.created_at:%Y-%m-%d}"
+
+
+# =============================================================================
+# ASSET INVENTORY MODELS
+# =============================================================================
+# Customers can be loaned an asset (financed via the existing asset-type
+# LoanProduct, same interest/fee machinery as any other loan) or sold one
+# outright. Stock is fungible (quantity only, no serial numbers) and tracked
+# per branch. See core/utils/accounting_helpers.py for the GL postings this
+# relies on (get_inventory_account_for_branch, post_asset_sale_journal,
+# post_asset_restock_journal) and Loan.disburse()'s 'asset_in_kind' path.
+
+class AssetCatalogItem(BaseModel, StatusTrackingMixin):
+    """A type of asset the company can loan or sell (e.g. 'Sewing Machine -
+    Model X'). Fungible — only quantity is tracked, not individual units."""
+
+    code = models.CharField(max_length=20, unique=True, db_index=True,
+        help_text="Short unique code (e.g. 'SWM-001')")
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+
+    unit_cost = models.DecimalField(
+        max_digits=15, decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Cost basis per unit — used for Cost of Goods Sold on sale/loan",
+    )
+    unit_price = models.DecimalField(
+        max_digits=15, decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Default sale/financing price per unit (overridable per transaction)",
+    )
+
+    class Meta:
+        ordering = ['name']
+        verbose_name = "Asset Catalog Item"
+        verbose_name_plural = "Asset Catalog Items"
+
+    def __str__(self):
+        return f"{self.code} — {self.name}"
+
+    def total_stock(self):
+        return self.stock_levels.aggregate(
+            total=models.Sum('quantity_on_hand')
+        )['total'] or 0
+
+
+class AssetStock(BaseModel):
+    """Per-branch on-hand quantity for a catalog item."""
+
+    asset = models.ForeignKey(
+        AssetCatalogItem, on_delete=models.PROTECT, related_name='stock_levels',
+    )
+    branch = models.ForeignKey(
+        'Branch', on_delete=models.PROTECT, related_name='asset_stock_levels',
+    )
+    quantity_on_hand = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['branch__name', 'asset__name']
+        verbose_name = "Asset Stock"
+        verbose_name_plural = "Asset Stock"
+        constraints = [
+            models.UniqueConstraint(fields=['asset', 'branch'], name='unique_asset_stock_per_branch'),
+        ]
+        indexes = [
+            models.Index(fields=['branch', 'asset']),
+        ]
+
+    def __str__(self):
+        return f"{self.asset.code} @ {self.branch.code}: {self.quantity_on_hand}"
+
+
+class AssetLoanItem(BaseModel):
+    """Which asset(s)/quantity a given asset-type Loan financed. Created at
+    loan application time; the linked AssetStock is only decremented at
+    disbursement (Loan.disburse(method='asset_in_kind')) — matching how a cash
+    loan never moves money until disbursed."""
+
+    loan = models.ForeignKey(
+        'Loan', on_delete=models.CASCADE, related_name='asset_items',
+    )
+    asset = models.ForeignKey(
+        AssetCatalogItem, on_delete=models.PROTECT, related_name='loan_items',
+    )
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    unit_value = models.DecimalField(
+        max_digits=15, decimal_places=2,
+        help_text="Price snapshot at application time (catalog price changes later don't rewrite history)",
+    )
+    line_total = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal('0.00'))
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "Asset Loan Item"
+        verbose_name_plural = "Asset Loan Items"
+
+    def __str__(self):
+        return f"{self.asset.code} x{self.quantity} — {self.loan.loan_number}"
+
+    def save(self, *args, **kwargs):
+        self.line_total = self.unit_value * self.quantity
+        super().save(*args, **kwargs)
+
+
+class AssetSale(BaseModel):
+    """
+    Outright sale of an asset — no loan, no interest, no repayment schedule.
+
+    WORKFLOW (identical shape to LoanRepaymentPosting):
+    1. Staff submits a sale, status='pending'
+    2. Manager/Director/Admin approves or rejects
+    3. On approval: stock is decremented, a Transaction + journal entry is created
+    4. On rejection: nothing happens, sale is marked rejected
+    """
+
+    STATUS_CHOICES = [
+        ('pending', 'Pending Approval'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
+
+    PAYMENT_METHOD_CHOICES = [
+        ('cash', 'Cash'),
+        ('bank_transfer', 'Bank Transfer'),
+        ('mobile_money', 'Mobile Money'),
+        ('cheque', 'Cheque'),
+    ]
+
+    sale_ref = models.CharField(max_length=50, unique=True, db_index=True,
+        help_text="Auto-generated reference (e.g. AST20261125143022ABC123)")
+
+    asset = models.ForeignKey(AssetCatalogItem, on_delete=models.PROTECT, related_name='sales')
+    branch = models.ForeignKey('Branch', on_delete=models.PROTECT, related_name='asset_sales')
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    unit_price = models.DecimalField(max_digits=15, decimal_places=2)
+    total_amount = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal('0.00'))
+
+    client = models.ForeignKey(
+        'Client', on_delete=models.PROTECT, related_name='asset_sales',
+        null=True, blank=True, help_text="Optional — leave blank for a walk-in, non-member sale",
+    )
+    customer_name = models.CharField(max_length=200, blank=True,
+        help_text="Free-text buyer name when there's no Client record")
+
+    payment_method = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES, default='cash')
+    payment_reference = models.CharField(max_length=100, blank=True)
+    payment_date = models.DateField()
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
+
+    submitted_by = models.ForeignKey('User', on_delete=models.SET_NULL, null=True,
+        related_name='submitted_asset_sales')
+    submitted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    submission_notes = models.TextField(blank=True)
+
+    reviewed_by = models.ForeignKey('User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='reviewed_asset_sales')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_notes = models.TextField(blank=True)
+
+    transaction = models.ForeignKey('Transaction', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='asset_sale', help_text="Transaction created when this sale was approved")
+
+    class Meta:
+        ordering = ['-submitted_at']
+        verbose_name = "Asset Sale"
+        verbose_name_plural = "Asset Sales"
+        indexes = [
+            models.Index(fields=['status', 'branch']),
+            models.Index(fields=['submitted_at']),
+        ]
+        constraints = [
+            models.CheckConstraint(check=models.Q(quantity__gt=0), name='asset_sale_quantity_positive'),
+        ]
+
+    def __str__(self):
+        return f"{self.sale_ref} — {self.asset.name} x{self.quantity}"
+
+    def save(self, *args, **kwargs):
+        if not self.sale_ref:
+            self.sale_ref = self.generate_ref()
+        self.total_amount = self.unit_price * self.quantity
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def generate_ref():
+        timestamp = timezone.now().strftime('%Y%m%d%H%M%S')
+        random_suffix = get_random_string(6, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+        ref = f"AST{timestamp}{random_suffix}"
+        while AssetSale.objects.filter(sale_ref=ref).exists():
+            random_suffix = get_random_string(6, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+            ref = f"AST{timestamp}{random_suffix}"
+        return ref
+
+    @db_transaction.atomic
+    def approve(self, approved_by, transaction_date=None):
+        locked = AssetSale.objects.select_for_update().get(pk=self.pk)
+        if locked.status != 'pending':
+            raise ValidationError("Only pending sales can be approved")
+
+        try:
+            stock = AssetStock.objects.select_for_update().get(asset=self.asset, branch=self.branch)
+        except AssetStock.DoesNotExist:
+            raise ValidationError(f"No stock record for {self.asset.name} at {self.branch.name}")
+
+        if stock.quantity_on_hand < self.quantity:
+            raise ValidationError(
+                f"Insufficient stock: need {self.quantity}, have {stock.quantity_on_hand}"
+            )
+
+        stock.quantity_on_hand -= self.quantity
+        stock.save(update_fields=['quantity_on_hand', 'updated_at'])
+
+        effective_date = transaction_date if transaction_date is not None else self.payment_date
+        txn = Transaction.objects.create(
+            transaction_type='asset_sale',
+            amount=self.total_amount,
+            client=self.client,
+            branch=self.branch,
+            balance_before=Decimal('0.00'),
+            balance_after=Decimal('0.00'),
+            processed_by=approved_by,
+            description=f"Asset sale {self.sale_ref}: {self.asset.name} x{self.quantity}",
+            status='completed',
+            transaction_date=effective_date,
+        )
+
+        try:
+            post_asset_sale_journal(self, approved_by, transaction_obj=txn)
+        except Exception as e:
+            logger.error(f"Failed to create journal entry for asset sale {self.sale_ref}: {str(e)}")
+
+        self.status = 'approved'
+        self.reviewed_by = approved_by
+        self.reviewed_at = timezone.now()
+        self.transaction = txn
+        self.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'transaction', 'updated_at'])
+
+    @db_transaction.atomic
+    def reject(self, rejected_by, reason=''):
+        if self.status != 'pending':
+            raise ValidationError("Only pending sales can be rejected")
+        self.status = 'rejected'
+        self.reviewed_by = rejected_by
+        self.reviewed_at = timezone.now()
+        self.review_notes = reason
+        self.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'review_notes', 'updated_at'])
+
+
+class AssetRestock(BaseModel):
+    """
+    Stock intake / purchase of assets into a branch.
+
+    WORKFLOW (identical shape to LoanRepaymentPosting/AssetSale):
+    1. Staff submits a restock, status='pending'
+    2. Manager/Director/Admin approves or rejects
+    3. On approval: stock is incremented, a Transaction + journal entry is created
+    4. On rejection: nothing happens, restock is marked rejected
+    """
+
+    STATUS_CHOICES = [
+        ('pending', 'Pending Approval'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
+
+    PAYMENT_METHOD_CHOICES = [
+        ('cash', 'Cash'),
+        ('bank_transfer', 'Bank Transfer'),
+        ('on_credit', 'On Credit (Accounts Payable)'),
+    ]
+
+    restock_ref = models.CharField(max_length=50, unique=True, db_index=True,
+        help_text="Auto-generated reference (e.g. ARS20261125143022ABC123)")
+
+    asset = models.ForeignKey(AssetCatalogItem, on_delete=models.PROTECT, related_name='restocks')
+    branch = models.ForeignKey('Branch', on_delete=models.PROTECT, related_name='asset_restocks')
+    quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    unit_cost = models.DecimalField(max_digits=15, decimal_places=2,
+        help_text="Cost per unit for this specific purchase batch")
+    total_cost = models.DecimalField(max_digits=15, decimal_places=2, default=Decimal('0.00'))
+
+    supplier_name = models.CharField(max_length=200, blank=True)
+    payment_method = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES, default='cash')
+    payment_reference = models.CharField(max_length=100, blank=True)
+    purchase_date = models.DateField()
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
+
+    submitted_by = models.ForeignKey('User', on_delete=models.SET_NULL, null=True,
+        related_name='submitted_asset_restocks')
+    submitted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    submission_notes = models.TextField(blank=True)
+
+    reviewed_by = models.ForeignKey('User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='reviewed_asset_restocks')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_notes = models.TextField(blank=True)
+
+    transaction = models.ForeignKey('Transaction', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='asset_restock', help_text="Transaction created when this restock was approved")
+
+    class Meta:
+        ordering = ['-submitted_at']
+        verbose_name = "Asset Restock"
+        verbose_name_plural = "Asset Restocks"
+        indexes = [
+            models.Index(fields=['status', 'branch']),
+            models.Index(fields=['submitted_at']),
+        ]
+        constraints = [
+            models.CheckConstraint(check=models.Q(quantity__gt=0), name='asset_restock_quantity_positive'),
+        ]
+
+    def __str__(self):
+        return f"{self.restock_ref} — {self.asset.name} x{self.quantity}"
+
+    def save(self, *args, **kwargs):
+        if not self.restock_ref:
+            self.restock_ref = self.generate_ref()
+        self.total_cost = self.unit_cost * self.quantity
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def generate_ref():
+        timestamp = timezone.now().strftime('%Y%m%d%H%M%S')
+        random_suffix = get_random_string(6, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+        ref = f"ARS{timestamp}{random_suffix}"
+        while AssetRestock.objects.filter(restock_ref=ref).exists():
+            random_suffix = get_random_string(6, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+            ref = f"ARS{timestamp}{random_suffix}"
+        return ref
+
+    @db_transaction.atomic
+    def approve(self, approved_by, transaction_date=None):
+        locked = AssetRestock.objects.select_for_update().get(pk=self.pk)
+        if locked.status != 'pending':
+            raise ValidationError("Only pending restocks can be approved")
+
+        stock, _ = AssetStock.objects.select_for_update().get_or_create(
+            asset=self.asset, branch=self.branch, defaults={'quantity_on_hand': 0}
+        )
+        stock.quantity_on_hand += self.quantity
+        stock.save(update_fields=['quantity_on_hand', 'updated_at'])
+
+        effective_date = transaction_date if transaction_date is not None else self.purchase_date
+        txn = Transaction.objects.create(
+            transaction_type='asset_restock',
+            amount=self.total_cost,
+            branch=self.branch,
+            balance_before=Decimal('0.00'),
+            balance_after=Decimal('0.00'),
+            processed_by=approved_by,
+            description=f"Asset restock {self.restock_ref}: {self.asset.name} x{self.quantity}",
+            status='completed',
+            transaction_date=effective_date,
+        )
+
+        try:
+            post_asset_restock_journal(self, approved_by, transaction_obj=txn)
+        except Exception as e:
+            logger.error(f"Failed to create journal entry for asset restock {self.restock_ref}: {str(e)}")
+
+        self.status = 'approved'
+        self.reviewed_by = approved_by
+        self.reviewed_at = timezone.now()
+        self.transaction = txn
+        self.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'transaction', 'updated_at'])
+
+    @db_transaction.atomic
+    def reject(self, rejected_by, reason=''):
+        if self.status != 'pending':
+            raise ValidationError("Only pending restocks can be rejected")
+        self.status = 'rejected'
+        self.reviewed_by = rejected_by
+        self.reviewed_at = timezone.now()
+        self.review_notes = reason
+        self.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'review_notes', 'updated_at'])
 
 
 

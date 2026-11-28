@@ -92,6 +92,13 @@ from .all_models import (
 
     # Communications
     VoiceCallLog,
+
+    # Asset Inventory
+    AssetCatalogItem,
+    AssetStock,
+    AssetLoanItem,
+    AssetSale,
+    AssetRestock,
 )
 
 __all__ = [
@@ -177,6 +184,13 @@ __all__ = [
 
     # Communications
     'VoiceCallLog',
+
+    # Asset Inventory
+    'AssetCatalogItem',
+    'AssetStock',
+    'AssetLoanItem',
+    'AssetSale',
+    'AssetRestock',
 ]
 
 

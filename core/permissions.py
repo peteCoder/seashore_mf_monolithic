@@ -143,6 +143,11 @@ class Permissions:
     # window — see core/forms/validators.py.
     CAN_BACKDATE_TRANSACTIONS = [Roles.ADMIN, Roles.DIRECTOR, Roles.HR]
 
+    # Create/edit/activate/deactivate asset catalog items (the loanable/
+    # saleable asset types and their prices) — mirrors CAN_MANAGE_PRODUCTS
+    # exactly, since a catalog item is product-like configuration.
+    CAN_MANAGE_ASSET_CATALOG = [Roles.ADMIN, Roles.DIRECTOR, Roles.AUDITOR]
+
 
 # =============================================================================
 # PERMISSION CHECKER
@@ -261,6 +266,20 @@ class PermissionChecker:
     def can_manage_products(self):          return self.role in Permissions.CAN_MANAGE_PRODUCTS
     def can_view_products(self):            return self.role in Permissions.CAN_VIEW_PRODUCTS
     def can_manage_chart_of_accounts(self): return self.role in Permissions.CAN_MANAGE_CHART_OF_ACCOUNTS
+
+    def can_manage_asset_catalog(self):
+        """Create/edit/activate/deactivate asset catalog items. Mirrors
+        can_manage_products() — HR excluded, same rationale as products."""
+        return self.role in Permissions.CAN_MANAGE_ASSET_CATALOG
+
+    def can_view_asset_inventory(self):
+        """View the asset catalog / stock / sales / restocks — everyone who
+        can view products, plus Manager/Staff (who submit and action these
+        day-to-day, unlike generic product configuration)."""
+        return (
+            self.role in Permissions.CAN_VIEW_PRODUCTS
+            or self.role in (Roles.MANAGER, Roles.STAFF)
+        )
 
     # =========================================================================
     # FINANCIAL
@@ -586,6 +605,18 @@ class PermissionChecker:
             return queryset
         if self.is_manager() and self.branch:
             return queryset.filter(id=self.branch.id)
+        return queryset.none()
+
+    def filter_asset_stock(self, queryset):
+        """Branch-scope AssetStock/AssetSale/AssetRestock querysets.
+        Deliberately gives Staff the same own-branch visibility as Manager
+        (unlike filter_branches()'s none() for staff) — front-line staff need
+        to see their own branch's on-hand stock to know what they can sell or
+        loan to a walk-in customer."""
+        if self.can_view_all_branches():
+            return queryset
+        if self.role in (Roles.MANAGER, Roles.STAFF) and self.branch:
+            return queryset.filter(branch=self.branch)
         return queryset.none()
 
     def filter_clients(self, queryset):

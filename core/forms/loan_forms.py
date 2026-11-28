@@ -31,6 +31,19 @@ class LoanApplicationForm(forms.ModelForm):
     4. Does NOT collect fees (that happens in separate step)
     """
 
+    # Not Loan model fields — only used when loan_product.loan_type == 'asset',
+    # to pick which catalog item/quantity this loan finances. See clean() and
+    # loan_create()'s AssetLoanItem creation in core/views/loan_views.py.
+    asset = forms.ModelChoiceField(
+        queryset=None, required=False, label='Asset',
+        widget=forms.Select(attrs={'class': SELECT_CLASS}),
+        help_text='Required for an Asset Loan — which catalog item is being financed',
+    )
+    asset_quantity = forms.IntegerField(
+        required=False, min_value=1, label='Quantity',
+        widget=forms.NumberInput(attrs={'class': TEXT_INPUT_CLASS, 'min': '1', 'step': '1'}),
+    )
+
     class Meta:
         model = Loan
         fields = [
@@ -112,6 +125,9 @@ class LoanApplicationForm(forms.ModelForm):
         # Filter loan products to active only
         self.fields['loan_product'].queryset = LoanProduct.objects.filter(is_active=True)
 
+        from core.models import AssetCatalogItem
+        self.fields['asset'].queryset = AssetCatalogItem.objects.filter(is_active=True)
+
         # Linked account is optional
         self.fields['linked_account'].required = False
         self.fields['linked_account'].queryset = SavingsAccount.objects.none()
@@ -183,6 +199,26 @@ class LoanApplicationForm(forms.ModelForm):
                 f"Client has {active_loans.count()} active loan(s). "
                 f"Please complete existing loans before applying for new ones."
             )
+
+        if loan_product.loan_type == 'asset':
+            asset = cleaned_data.get('asset')
+            asset_quantity = cleaned_data.get('asset_quantity')
+            branch = cleaned_data.get('branch')
+
+            if not asset:
+                self.add_error('asset', "Select the asset being financed for an Asset Loan.")
+            if not asset_quantity:
+                self.add_error('asset_quantity', "Enter the quantity being financed.")
+
+            if asset and asset_quantity and branch:
+                from core.models import AssetStock
+                stock = AssetStock.objects.filter(asset=asset, branch=branch).first()
+                available = stock.quantity_on_hand if stock else 0
+                if available < asset_quantity:
+                    self.add_error(
+                        'asset_quantity',
+                        f"Only {available} unit(s) of {asset.name} available at {branch.name}."
+                    )
 
         return cleaned_data
 
@@ -433,6 +469,17 @@ class LoanDisbursementForm(forms.Form):
         if not self.data:
             self.fields['disbursement_date'].initial = date.today()
 
+        if self.loan and self.loan.loan_product.loan_type == 'asset':
+            # Asset loans disburse the financed item(s) in kind — no other
+            # method makes sense, so it's the only choice and the default.
+            self.fields['disbursement_method'].choices = [('asset_in_kind', 'Asset (In Kind)')]
+            self.fields['disbursement_method'].initial = 'asset_in_kind'
+        else:
+            # Cash loans never get the asset-in-kind option.
+            self.fields['disbursement_method'].choices = [
+                c for c in Loan.DISBURSEMENT_METHOD_CHOICES if c[0] != 'asset_in_kind'
+            ]
+
     def clean(self):
         cleaned_data = super().clean()
         method = cleaned_data.get('disbursement_method')
@@ -444,6 +491,12 @@ class LoanDisbursementForm(forms.Form):
             raise ValidationError(
                 f"Cannot disburse loan with status: {self.loan.get_status_display()}"
             )
+
+        is_asset_loan = self.loan.loan_product.loan_type == 'asset'
+        if is_asset_loan and method != 'asset_in_kind':
+            self.add_error('disbursement_method', "Asset loans must be disbursed as 'Asset (In Kind)'.")
+        if not is_asset_loan and method == 'asset_in_kind':
+            self.add_error('disbursement_method', "Only an Asset Loan can be disbursed in kind.")
 
         # Validate bank details for bank transfers
         if method == 'bank_transfer':

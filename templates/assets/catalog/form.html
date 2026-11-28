@@ -1,0 +1,56 @@
+{% extends 'layouts/base.html' %}
+
+{% block title %}{{ page_title }} - Seashore Microfinance{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto">
+    <div class="mb-6">
+        <div class="flex items-center space-x-2 text-sm text-gray-600 dark:text-gray-400 mb-2">
+            <a href="{% url 'core:asset_catalog_list' %}" class="hover:text-primary-600">Asset Catalog</a>
+            <span>/</span>
+            <span>{{ is_create|yesno:"Add,Edit" }}</span>
+        </div>
+        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">{{ page_title }}</h1>
+    </div>
+
+    <form method="post" class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 space-y-4">
+        {% csrf_token %}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Code <span class="text-red-500">*</span></label>
+                {{ form.code }}
+                {% if form.code.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.code.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Name <span class="text-red-500">*</span></label>
+                {{ form.name }}
+                {% if form.name.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.name.errors.0 }}</p>{% endif %}
+            </div>
+            <div class="md:col-span-2">
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+                {{ form.description }}
+                {% if form.description.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.description.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Unit Cost <span class="text-red-500">*</span></label>
+                {{ form.unit_cost }}
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">What the company pays per unit — used for Cost of Goods Sold.</p>
+                {% if form.unit_cost.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.unit_cost.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Unit Price <span class="text-red-500">*</span></label>
+                {{ form.unit_price }}
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Default sale/financing price per unit — can be overridden per sale or loan.</p>
+                {% if form.unit_price.errors %}<p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ form.unit_price.errors.0 }}</p>{% endif %}
+            </div>
+        </div>
+
+        <div class="flex items-center justify-end space-x-3 pt-4 border-t border-gray-200 dark:border-gray-700">
+            <a href="{% url 'core:asset_catalog_list' %}" class="px-6 py-3 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Cancel</a>
+            <button type="submit" class="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-semibold">
+                <i class="fas fa-save mr-2"></i>{{ is_create|yesno:"Create,Save" }}
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

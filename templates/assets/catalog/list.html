@@ -1,0 +1,113 @@
+{% extends 'layouts/base.html' %}
+{% load humanize %}
+
+{% block title %}Asset Catalog - Seashore Microfinance{% endblock %}
+
+{% block content %}
+<div>
+    <div class="flex items-center justify-between mb-6">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Asset Catalog</h1>
+            <p class="text-gray-600 dark:text-gray-400">{{ total_count }} asset type(s)</p>
+        </div>
+        {% if checker.can_manage_asset_catalog %}
+        <a href="{% url 'core:asset_catalog_create' %}"
+           class="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white rounded-lg font-semibold transition-colors flex items-center space-x-2">
+            <i class="fas fa-plus"></i><span>Add Asset</span>
+        </a>
+        {% endif %}
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6 mb-6">
+        <form method="get">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div>{{ search_form.search }}</div>
+                <div>{{ search_form.status }}</div>
+            </div>
+            <div class="flex items-center justify-end space-x-2">
+                <a href="{% url 'core:asset_catalog_list' %}"
+                   class="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    Clear
+                </a>
+                <button type="submit" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg">
+                    Apply Filters
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm overflow-hidden">
+        {% if items %}
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+            <thead class="bg-gray-50 dark:bg-gray-900">
+                <tr>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Asset</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Cost</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Price</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Total Stock</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
+                    <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+                </tr>
+            </thead>
+            <tbody class="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
+                {% for item in items %}
+                <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        <div class="text-sm font-medium text-gray-900 dark:text-white">{{ item.name }}</div>
+                        <div class="text-sm text-gray-500 dark:text-gray-400">{{ item.code }}</div>
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">₦{{ item.unit_cost|floatformat:2|intcomma }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">₦{{ item.unit_price|floatformat:2|intcomma }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">{{ item.total_stock }}</td>
+                    <td class="px-6 py-4 whitespace-nowrap">
+                        {% if item.is_active %}
+                        <span class="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300">Active</span>
+                        {% else %}
+                        <span class="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <div class="flex items-center justify-end space-x-2">
+                            <a href="{% url 'core:asset_catalog_detail' item.id %}" class="text-primary-600 hover:text-primary-900 dark:text-primary-400" title="View"><i class="fas fa-eye"></i></a>
+                            {% if checker.can_manage_asset_catalog %}
+                            <a href="{% url 'core:asset_catalog_update' item.id %}" class="text-blue-600 hover:text-blue-900 dark:text-blue-400" title="Edit"><i class="fas fa-edit"></i></a>
+                            {% if item.is_active %}
+                            <a href="{% url 'core:asset_catalog_deactivate' item.id %}" class="text-yellow-600 hover:text-yellow-900 dark:text-yellow-400" title="Deactivate"><i class="fas fa-pause-circle"></i></a>
+                            {% else %}
+                            <a href="{% url 'core:asset_catalog_activate' item.id %}" class="text-green-600 hover:text-green-900 dark:text-green-400" title="Activate"><i class="fas fa-play-circle"></i></a>
+                            {% endif %}
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+        {% if items.has_other_pages %}
+        <div class="bg-gray-50 dark:bg-gray-900 px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between">
+            <div class="text-sm text-gray-700 dark:text-gray-300">Page {{ items.number }} of {{ items.paginator.num_pages }}</div>
+            <div class="flex space-x-2">
+                {% if items.has_previous %}
+                <a href="{% querystring page=items.previous_page_number %}" class="px-3 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Previous</a>
+                {% endif %}
+                {% if items.has_next %}
+                <a href="{% querystring page=items.next_page_number %}" class="px-3 py-1 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">Next</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        {% else %}
+        <div class="text-center py-12">
+            <i class="fas fa-box text-6xl text-gray-300 dark:text-gray-600 mb-4"></i>
+            <p class="text-gray-500 dark:text-gray-400 mb-4">No assets in the catalog yet</p>
+            {% if checker.can_manage_asset_catalog %}
+            <a href="{% url 'core:asset_catalog_create' %}" class="inline-flex items-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-lg">
+                <i class="fas fa-plus mr-2"></i>Add First Asset
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
