@@ -362,4 +362,39 @@
 
 </div>
 
+<!-- Loan Portfolio by Product -->
+{% if portfolio_by_product %}
+<div class="bg-white dark:bg-gray-800 rounded-2xl p-5 shadow-md border border-gray-100 dark:border-gray-700 mb-5">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+        <h3 class="text-base font-bold text-gray-900 dark:text-white">Loan Portfolio by Product</h3>
+        <div class="text-right">
+            <p class="text-xs text-gray-500 dark:text-gray-400">Total Contracted Interest (All Disbursements)</p>
+            <p class="text-lg font-bold text-primary-600 dark:text-primary-400 tabular-nums">
+                ₦{{ total_interest_all_disbursed|floatformat:0|intcomma }}
+            </p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {% for product in portfolio_by_product %}
+        {% cycle 'blue' 'green' 'purple' 'amber' 'pink' 'indigo' 'teal' as product_color silent %}
+        <div class="p-3.5 rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/40">
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{ product.label }}</span>
+                <span class="px-2 py-0.5 text-xs font-medium rounded-full
+                             bg-{{ product_color }}-100 text-{{ product_color }}-800
+                             dark:bg-{{ product_color }}-900/30 dark:text-{{ product_color }}-300">
+                    {{ product.loan_count }} loan{{ product.loan_count|pluralize }}
+                </span>
+            </div>
+            <p class="text-lg font-bold text-gray-900 dark:text-white tabular-nums">
+                ₦{{ product.outstanding|floatformat:0|intcomma }}
+            </p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">outstanding portfolio</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 {% endblock %}

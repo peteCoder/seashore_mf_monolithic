@@ -20,7 +20,7 @@ from decimal import Decimal
 
 from core.models import (
     Client, Loan, SavingsAccount, Transaction,
-    Branch, ClientGroup, User, PublicHoliday,
+    Branch, ClientGroup, User, PublicHoliday, LOAN_TYPE_CHOICES,
 )
 from core.permissions import PermissionChecker
 from core.views.tracker_views import _base_schedule_qs
@@ -115,6 +115,46 @@ def dashboard_view(request):
     else:
         loan_stats['portfolio_at_risk_pct'] = 0.0
     
+    # =========================================================================
+    # LOAN PORTFOLIO BY PRODUCT (loan_type) + TOTAL CONTRACTED INTEREST
+    # =========================================================================
+    # Portfolio per product = outstanding balance of active/disbursed loans
+    # of that loan_type (same "live portfolio" definition as loan_stats
+    # above). Total interest = the fixed total_interest every disbursed loan
+    # was contracted for at disbursement, summed across every loan that has
+    # ever been disbursed (disbursement_date set) regardless of its current
+    # status — so a completed or written-off loan still counts, since it was
+    # still disbursed and did generate that contracted interest.
+
+    portfolio_qs = loans.filter(status__in=['active', 'disbursed'])
+    portfolio_rows = {
+        row['loan_product__loan_type']: row
+        for row in portfolio_qs.values('loan_product__loan_type').annotate(
+            outstanding=Sum('outstanding_balance'),
+            loan_count=Count('id'),
+        )
+    }
+
+    portfolio_by_product = []
+    for loan_type_code, loan_type_label in LOAN_TYPE_CHOICES:
+        row = portfolio_rows.get(loan_type_code)
+        portfolio_by_product.append({
+            'loan_type': loan_type_code,
+            'label': loan_type_label,
+            'outstanding': row['outstanding'] if row else Decimal('0.00'),
+            'loan_count': row['loan_count'] if row else 0,
+        })
+    # Keep only products with at least one loan in scope, highest portfolio first
+    portfolio_by_product = sorted(
+        (p for p in portfolio_by_product if p['loan_count'] > 0),
+        key=lambda p: p['outstanding'],
+        reverse=True,
+    )
+
+    total_interest_all_disbursed = loans.filter(
+        disbursement_date__isnull=False
+    ).aggregate(total=Sum('total_interest'))['total'] or Decimal('0.00')
+
     # =========================================================================
     # SAVINGS STATISTICS - CORRECTED (uses savings_product__product_type)
     # =========================================================================
@@ -352,6 +392,8 @@ def dashboard_view(request):
         'transaction_stats': transaction_stats,
         'branch_stats': branch_stats,
         'client_overview': client_overview,
+        'portfolio_by_product': portfolio_by_product,
+        'total_interest_all_disbursed': total_interest_all_disbursed,
 
         # Repayment tracker quick stats
         'overdue_installments': overdue_installments,
