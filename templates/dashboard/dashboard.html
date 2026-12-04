@@ -378,20 +378,35 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {% for product in portfolio_by_product %}
         {% cycle 'blue' 'green' 'purple' 'amber' 'pink' 'indigo' 'teal' as product_color silent %}
-        <div class="p-3.5 rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/40">
-            <div class="flex items-center justify-between mb-1.5">
-                <span class="text-sm font-semibold text-gray-900 dark:text-white">{{ product.label }}</span>
-                <span class="px-2 py-0.5 text-xs font-medium rounded-full
+        <a href="{% url 'core:loan_product_detail' product.product_id %}"
+           class="block p-3.5 rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/40
+                  hover:border-primary-300 dark:hover:border-primary-700 hover:shadow-sm transition-all">
+            <div class="flex items-center justify-between mb-2">
+                <div>
+                    <span class="text-sm font-semibold text-gray-900 dark:text-white">{{ product.name }}</span>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ product.code }} · {{ product.loan_type_label }}</p>
+                </div>
+                <span class="px-2 py-0.5 text-xs font-medium rounded-full shrink-0 ml-2
                              bg-{{ product_color }}-100 text-{{ product_color }}-800
                              dark:bg-{{ product_color }}-900/30 dark:text-{{ product_color }}-300">
                     {{ product.loan_count }} loan{{ product.loan_count|pluralize }}
                 </span>
             </div>
-            <p class="text-lg font-bold text-gray-900 dark:text-white tabular-nums">
-                ₦{{ product.outstanding|floatformat:0|intcomma }}
-            </p>
-            <p class="text-xs text-gray-500 dark:text-gray-400">outstanding portfolio</p>
-        </div>
+            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-gray-200 dark:border-gray-600">
+                <div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Portfolio</p>
+                    <p class="text-sm font-bold text-gray-900 dark:text-white tabular-nums">₦{{ product.outstanding|floatformat:0|intcomma }}</p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Interest</p>
+                    <p class="text-sm font-bold text-gray-900 dark:text-white tabular-nums">₦{{ product.total_interest|floatformat:0|intcomma }}</p>
+                </div>
+                <div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Collected</p>
+                    <p class="text-sm font-bold text-gray-900 dark:text-white tabular-nums">₦{{ product.total_collected|floatformat:0|intcomma }}</p>
+                </div>
+            </div>
+        </a>
         {% endfor %}
     </div>
 </div>

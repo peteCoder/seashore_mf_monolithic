@@ -10,9 +10,10 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Q, Count
+from django.db.models import Q, Count, Sum
+from decimal import Decimal
 
-from core.models import LoanProduct
+from core.models import LoanProduct, Loan
 from core.forms.product_forms import LoanProductForm, LoanProductSearchForm
 from core.permissions import PermissionChecker
 
@@ -89,25 +90,43 @@ def loan_product_detail(request, product_id):
     """
     Display comprehensive loan product information
 
-    Permissions: Admin, Director, HR (view only)
+    Permissions: Admin, Director, HR, Auditor (can_view_products — full,
+    unscoped view) — Manager and Staff may also reach this page (e.g. via
+    their own dashboard's "Loan Portfolio by Product" card), but their
+    stats and recent-loans list are scoped to their own branch/clients via
+    checker.filter_loans(), exactly like everywhere else in the app. For
+    Admin/Director/HR/Auditor, filter_loans() is a no-op (full queryset).
     """
     checker = PermissionChecker(request.user)
 
-    if not checker.can_view_products():
+    if not (checker.can_view_products() or checker.is_manager() or checker.is_staff()):
         messages.error(request, 'You do not have permission to view products.')
         raise PermissionDenied
 
-    product = get_object_or_404(
-        LoanProduct.objects.annotate(loan_count=Count('loans')),
-        id=product_id
-    )
+    product = get_object_or_404(LoanProduct, id=product_id)
 
-    # Get recent loans
-    recent_loans = product.loans.select_related('client', 'branch').order_by('-created_at')[:10]
+    scoped_loans = checker.filter_loans(Loan.objects.filter(loan_product=product))
+    portfolio_loans = scoped_loans.filter(status__in=['active', 'disbursed'])
+    agg = portfolio_loans.aggregate(
+        outstanding=Sum('outstanding_balance'),
+        loan_count=Count('id'),
+        total_interest=Sum('total_interest'),
+        total_collected=Sum('amount_paid'),
+    )
+    product_stats = {
+        'outstanding': agg['outstanding'] or Decimal('0.00'),
+        'loan_count': agg['loan_count'] or 0,
+        'total_interest': agg['total_interest'] or Decimal('0.00'),
+        'total_collected': agg['total_collected'] or Decimal('0.00'),
+    }
+
+    # Recent loans — scoped the same way as the stats above
+    recent_loans = scoped_loans.select_related('client', 'branch').order_by('-created_at')[:10]
 
     context = {
         'page_title': f'Loan Product: {product.name}',
         'product': product,
+        'product_stats': product_stats,
         'recent_loans': recent_loans,
         'checker': checker,
     }

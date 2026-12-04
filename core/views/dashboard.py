@@ -116,40 +116,39 @@ def dashboard_view(request):
         loan_stats['portfolio_at_risk_pct'] = 0.0
     
     # =========================================================================
-    # LOAN PORTFOLIO BY PRODUCT (loan_type) + TOTAL CONTRACTED INTEREST
+    # LOAN PORTFOLIO BY PRODUCT + TOTAL CONTRACTED INTEREST
     # =========================================================================
-    # Portfolio per product = outstanding balance of active/disbursed loans
-    # of that loan_type (same "live portfolio" definition as loan_stats
-    # above). Total interest = the fixed total_interest every disbursed loan
-    # was contracted for at disbursement, summed across every loan that has
-    # ever been disbursed (disbursement_date set) regardless of its current
-    # status — so a completed or written-off loan still counts, since it was
-    # still disbursed and did generate that contracted interest.
+    # One card per actual LoanProduct (not per loan_type — a loan_type can
+    # have more than one product, e.g. 'regular' covers both "Regular Loan"
+    # and "Bet Regular Loan", and each card must link to one specific
+    # product's detail page). Portfolio/interest/collected/loan_count are
+    # all scoped to that product's active/disbursed loans only — the live
+    # portfolio, matching loan_stats above, not an all-time/lifetime figure.
+    #
+    # The separate total_interest_all_disbursed figure below is deliberately
+    # broader (every loan ever disbursed, any status) — a distinct, already-
+    # established "lifetime" metric shown once in the section header.
 
     portfolio_qs = loans.filter(status__in=['active', 'disbursed'])
-    portfolio_rows = {
-        row['loan_product__loan_type']: row
-        for row in portfolio_qs.values('loan_product__loan_type').annotate(
+    portfolio_by_product = list(
+        portfolio_qs.values(
+            'loan_product_id', 'loan_product__name', 'loan_product__code', 'loan_product__loan_type',
+        ).annotate(
             outstanding=Sum('outstanding_balance'),
             loan_count=Count('id'),
-        )
-    }
-
-    portfolio_by_product = []
-    for loan_type_code, loan_type_label in LOAN_TYPE_CHOICES:
-        row = portfolio_rows.get(loan_type_code)
-        portfolio_by_product.append({
-            'loan_type': loan_type_code,
-            'label': loan_type_label,
-            'outstanding': row['outstanding'] if row else Decimal('0.00'),
-            'loan_count': row['loan_count'] if row else 0,
-        })
-    # Keep only products with at least one loan in scope, highest portfolio first
-    portfolio_by_product = sorted(
-        (p for p in portfolio_by_product if p['loan_count'] > 0),
-        key=lambda p: p['outstanding'],
-        reverse=True,
+            total_interest=Sum('total_interest'),
+            total_collected=Sum('amount_paid'),
+        ).order_by('-outstanding')
     )
+    loan_type_labels = dict(LOAN_TYPE_CHOICES)
+    for row in portfolio_by_product:
+        row['product_id'] = row.pop('loan_product_id')
+        row['name'] = row.pop('loan_product__name')
+        row['code'] = row.pop('loan_product__code')
+        row['loan_type_label'] = loan_type_labels.get(row.pop('loan_product__loan_type'), '')
+        row['outstanding'] = row['outstanding'] or Decimal('0.00')
+        row['total_interest'] = row['total_interest'] or Decimal('0.00')
+        row['total_collected'] = row['total_collected'] or Decimal('0.00')
 
     total_interest_all_disbursed = loans.filter(
         disbursement_date__isnull=False

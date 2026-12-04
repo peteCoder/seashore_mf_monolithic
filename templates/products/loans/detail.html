@@ -257,7 +257,7 @@
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6">
                 <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-4 flex items-center">
                     <i class="fas fa-file-invoice-dollar mr-2 text-primary-600"></i>
-                    Recent Loans ({{ product.loan_count }})
+                    Recent Loans ({{ product_stats.loan_count }})
                 </h2>
                 {% if recent_loans %}
                 <div class="space-y-3">
@@ -290,13 +290,41 @@
             <!-- Statistics -->
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm p-6">
                 <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Statistics</h3>
-                <div class="space-y-4">
+                <p class="text-xs text-gray-500 dark:text-gray-400 -mt-3 mb-4">Active/disbursed loans only{% if not checker.can_view_all_branches %} — scoped to your branch/clients{% endif %}</p>
+                <div class="space-y-3">
                     <div class="flex items-center justify-between p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                         <div class="flex items-center space-x-3">
                             <i class="fas fa-file-invoice-dollar text-2xl text-blue-600 dark:text-blue-400"></i>
                             <div>
-                                <p class="text-sm text-gray-600 dark:text-gray-400">Total Loans</p>
-                                <p class="text-2xl font-bold text-gray-900 dark:text-white">{{ product.loan_count }}</p>
+                                <p class="text-sm text-gray-600 dark:text-gray-400">Active Loans</p>
+                                <p class="text-2xl font-bold text-gray-900 dark:text-white">{{ product_stats.loan_count }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-primary-50 dark:bg-primary-900/20 rounded-lg">
+                        <div class="flex items-center space-x-3">
+                            <i class="fas fa-wallet text-2xl text-primary-600 dark:text-primary-400"></i>
+                            <div>
+                                <p class="text-sm text-gray-600 dark:text-gray-400">Portfolio (Outstanding)</p>
+                                <p class="text-xl font-bold text-gray-900 dark:text-white">&#8358;{{ product_stats.outstanding|floatformat:0|intcomma }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
+                        <div class="flex items-center space-x-3">
+                            <i class="fas fa-percentage text-2xl text-green-600 dark:text-green-400"></i>
+                            <div>
+                                <p class="text-sm text-gray-600 dark:text-gray-400">Total Interest</p>
+                                <p class="text-xl font-bold text-gray-900 dark:text-white">&#8358;{{ product_stats.total_interest|floatformat:0|intcomma }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg">
+                        <div class="flex items-center space-x-3">
+                            <i class="fas fa-hand-holding-usd text-2xl text-purple-600 dark:text-purple-400"></i>
+                            <div>
+                                <p class="text-sm text-gray-600 dark:text-gray-400">Total Collected</p>
+                                <p class="text-xl font-bold text-gray-900 dark:text-white">&#8358;{{ product_stats.total_collected|floatformat:0|intcomma }}</p>
                             </div>
                         </div>
                     </div>
